@@ -2,7 +2,7 @@
 
 > Projeto de estudo: **microserviços poliglotas** com **Kafka**, **RabbitMQ**, **Kubernetes** e **Terraform**,
 > usando **DDD**, **Clean Architecture**, **TDD** e **OOP**.
-> Este guia diz *o que* construir e *em que ordem*. O código, as dependências e os projetos são seus.
+> Este guia diz _o que_ construir e _em que ordem_. O código, as dependências e os projetos são seus.
 >
 > Referência de sintaxe das linguagens: [`02-guia-linguagens.md`](./02-guia-linguagens.md)
 > Épicos e tasks para executar cada fase: [`backlog/`](./backlog/README.md)
@@ -33,29 +33,29 @@
 **ShopFlow** é um e-commerce mínimo focado no fluxo de **pedido → estoque → pagamento → notificação**.
 É pequeno de propósito: a complexidade está na comunicação entre serviços, não nas telas.
 
-| Serviço | Stack | Bounded Context | Responsabilidade |
-|---|---|---|---|
-| `order-service` | Node.js + NestJS (TypeScript) | **Ordering** | Cria pedidos, acompanha o status, reage aos eventos de estoque e pagamento |
-| `catalog-service` | Python + FastAPI | **Catalog & Inventory** | Cadastra produtos, reserva e libera estoque |
-| `payment-service` | Java + Spring Boot | **Payments** | Processa o pagamento (gateway fake) |
-| `notification-service` | Go | **Notification** | Consome comandos de e-mail do RabbitMQ e "envia" (log) |
-| `shipping-service` | PHP + Laravel | **Shipping** | Cria e acompanha a entrega de pedidos confirmados (reage a `order.confirmed`) |
+| Serviço                | Stack                         | Bounded Context         | Responsabilidade                                                              |
+| ---------------------- | ----------------------------- | ----------------------- | ----------------------------------------------------------------------------- |
+| `order-service`        | Node.js + NestJS (TypeScript) | **Ordering**            | Cria pedidos, acompanha o status, reage aos eventos de estoque e pagamento    |
+| `catalog-service`      | Python + FastAPI              | **Catalog & Inventory** | Cadastra produtos, reserva e libera estoque                                   |
+| `payment-service`      | Java + Spring Boot            | **Payments**            | Processa o pagamento (gateway fake)                                           |
+| `notification-service` | Go                            | **Notification**        | Consome comandos de e-mail do RabbitMQ e "envia" (log)                        |
+| `shipping-service`     | PHP + Laravel                 | **Shipping**            | Cria e acompanha a entrega de pedidos confirmados (reage a `order.confirmed`) |
 
 ### O que cada tecnologia ensina aqui
 
-| Tecnologia | Onde aparece | O que você aprende |
-|---|---|---|
-| **Kafka** | Eventos de domínio entre order, catalog e payment | Tópicos, partições, chave de mensagem, consumer groups, offsets, replay, ordenação por chave, idempotência |
-| **RabbitMQ** | Comando "enviar e-mail" para o notification | Exchanges, routing keys, filas, ack/nack, retry, dead-letter queue (DLQ) |
-| **Kubernetes** | Deploy de tudo no `kind` | Deployment, Service, ConfigMap, Secret, Ingress, probes, HPA, operators |
-| **Terraform** | Provisiona a plataforma (cluster kind, operators, tópicos, filas) como código | Providers, state, `plan`/`apply`, módulos, `for_each`, drift, `terraform test` |
-| **PHP / Laravel** | `shipping-service` | Active Record × entidade de domínio, processo long-running (consumer) num runtime pensado para request/response, container de DI |
-| **Microserviços** | Todo o sistema | Database-per-service, saga coreografada, consistência eventual, contratos |
-| **DDD** | Camada `domain` de cada serviço | Entities, Value Objects, Aggregates, Domain Events, Repositories |
-| **Clean Arch** | Organização das pastas | Regra de dependência, ports & adapters, domínio sem framework |
-| **TDD** | Todo código de domínio e use case | Red → Green → Refactor, test doubles, testes de integração com Testcontainers |
+| Tecnologia        | Onde aparece                                                                  | O que você aprende                                                                                                               |
+| ----------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| **Kafka**         | Eventos de domínio entre order, catalog e payment                             | Tópicos, partições, chave de mensagem, consumer groups, offsets, replay, ordenação por chave, idempotência                       |
+| **RabbitMQ**      | Comando "enviar e-mail" para o notification                                   | Exchanges, routing keys, filas, ack/nack, retry, dead-letter queue (DLQ)                                                         |
+| **Kubernetes**    | Deploy de tudo no `kind`                                                      | Deployment, Service, ConfigMap, Secret, Ingress, probes, HPA, operators                                                          |
+| **Terraform**     | Provisiona a plataforma (cluster kind, operators, tópicos, filas) como código | Providers, state, `plan`/`apply`, módulos, `for_each`, drift, `terraform test`                                                   |
+| **PHP / Laravel** | `shipping-service`                                                            | Active Record × entidade de domínio, processo long-running (consumer) num runtime pensado para request/response, container de DI |
+| **Microserviços** | Todo o sistema                                                                | Database-per-service, saga coreografada, consistência eventual, contratos                                                        |
+| **DDD**           | Camada `domain` de cada serviço                                               | Entities, Value Objects, Aggregates, Domain Events, Repositories                                                                 |
+| **Clean Arch**    | Organização das pastas                                                        | Regra de dependência, ports & adapters, domínio sem framework                                                                    |
+| **TDD**           | Todo código de domínio e use case                                             | Red → Green → Refactor, test doubles, testes de integração com Testcontainers                                                    |
 
-### Por que Kafka *e* RabbitMQ?
+### Por que Kafka _e_ RabbitMQ?
 
 - **Kafka = log de eventos.** "Algo aconteceu" (`order.created`). Vários serviços podem ler, a mensagem fica guardada e dá pra reprocessar.
 - **RabbitMQ = fila de tarefas.** "Faça isso" (`enviar e-mail`). Um worker consome, confirma (ack) e a mensagem some. Retry e DLQ são nativos.
@@ -144,11 +144,11 @@ Cliente        order-service        Kafka          catalog-service     payment-s
 
 **Caminhos de falha (compensação):**
 
-| Evento recebido | Quem reage | Ação |
-|---|---|---|
-| `stock.failed` | order | Order → `CANCELLED` (motivo: sem estoque), publica `order.cancelled`, manda e-mail |
-| `payment.rejected` | order | Order → `CANCELLED` (motivo: pagamento recusado), publica `order.cancelled`, manda e-mail |
-| `order.cancelled` | catalog | **Libera o estoque** reservado para aquele pedido (compensação) — se houver reserva |
+| Evento recebido    | Quem reage | Ação                                                                                      |
+| ------------------ | ---------- | ----------------------------------------------------------------------------------------- |
+| `stock.failed`     | order      | Order → `CANCELLED` (motivo: sem estoque), publica `order.cancelled`, manda e-mail        |
+| `payment.rejected` | order      | Order → `CANCELLED` (motivo: pagamento recusado), publica `order.cancelled`, manda e-mail |
+| `order.cancelled`  | catalog    | **Libera o estoque** reservado para aquele pedido (compensação) — se houver reserva       |
 
 **Depois da saga:** `order.confirmed` é consumido pelo `shipping-service`, que cria o `Shipment`. Ele **não participa da compensação**: só recebe pedidos já confirmados, então não há nada a desfazer nele.
 
@@ -182,25 +182,25 @@ Todo evento usa o mesmo envelope em JSON:
   "version": 1,
   "occurredAt": "2026-11-03T12:00:00Z",
   "aggregateId": "ord_01J...",
-  "payload": { }
+  "payload": {}
 }
 ```
 
 - **Chave da mensagem Kafka = `orderId`** → todos os eventos do mesmo pedido caem na mesma partição → ordem garantida por pedido.
-- `eventId` serve para **idempotência**: o consumidor guarda os IDs já processados e ignora repetidos (Kafka entrega *at-least-once*).
+- `eventId` serve para **idempotência**: o consumidor guarda os IDs já processados e ignora repetidos (Kafka entrega _at-least-once_).
 
 ### 3.2 Tópicos Kafka
 
-| Tópico | Produtor | Consumidor(es) | `payload` |
-|---|---|---|---|
-| `order.created` | order | catalog | `{ orderId, customerId, customerEmail, items: [{ productId, quantity, unitPrice }], total }` |
-| `stock.reserved` | catalog | payment | `{ orderId, total }` |
-| `stock.failed` | catalog | order | `{ orderId, reason, productIds: [] }` |
-| `payment.approved` | payment | order | `{ orderId, paymentId, amount }` |
-| `payment.rejected` | payment | order | `{ orderId, paymentId, amount, reason }` |
-| `order.confirmed` | order | shipping | `{ orderId, customerEmail }` |
-| `order.cancelled` | order | catalog | `{ orderId, reason }` |
-| `shipment.dispatched` | shipping | (nenhum por enquanto — bom para testar replay depois) | `{ orderId, shipmentId, trackingCode }` |
+| Tópico                | Produtor | Consumidor(es)                                        | `payload`                                                                                    |
+| --------------------- | -------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `order.created`       | order    | catalog                                               | `{ orderId, customerId, customerEmail, items: [{ productId, quantity, unitPrice }], total }` |
+| `stock.reserved`      | catalog  | payment                                               | `{ orderId, total }`                                                                         |
+| `stock.failed`        | catalog  | order                                                 | `{ orderId, reason, productIds: [] }`                                                        |
+| `payment.approved`    | payment  | order                                                 | `{ orderId, paymentId, amount }`                                                             |
+| `payment.rejected`    | payment  | order                                                 | `{ orderId, paymentId, amount, reason }`                                                     |
+| `order.confirmed`     | order    | shipping                                              | `{ orderId, customerEmail }`                                                                 |
+| `order.cancelled`     | order    | catalog                                               | `{ orderId, reason }`                                                                        |
+| `shipment.dispatched` | shipping | (nenhum por enquanto — bom para testar replay depois) | `{ orderId, shipmentId, trackingCode }`                                                      |
 
 Configuração sugerida: 3 partições por tópico, replication factor 1 no dev.
 Consumer groups: `catalog-service`, `payment-service`, `order-service`, `shipping-service`.
@@ -211,14 +211,14 @@ Consumer groups: `catalog-service`, `payment-service`, `order-service`, `shippin
 
 ### 3.3 RabbitMQ
 
-| Item | Valor |
-|---|---|
-| Exchange | `notifications` (tipo `direct`, durable) |
-| Routing key | `email.send` |
-| Fila | `notifications.email` (durable) com `x-dead-letter-exchange: notifications.dlx` |
-| DLX | `notifications.dlx` (direct) → fila `notifications.email.dlq` |
-| Produtores | order-service e shipping-service |
-| Consumidor | notification-service (ack manual, `prefetch` = 10) |
+| Item        | Valor                                                                           |
+| ----------- | ------------------------------------------------------------------------------- |
+| Exchange    | `notifications` (tipo `direct`, durable)                                        |
+| Routing key | `email.send`                                                                    |
+| Fila        | `notifications.email` (durable) com `x-dead-letter-exchange: notifications.dlx` |
+| DLX         | `notifications.dlx` (direct) → fila `notifications.email.dlq`                   |
+| Produtores  | order-service e shipping-service                                                |
+| Consumidor  | notification-service (ack manual, `prefetch` = 10)                              |
 
 Mensagem:
 
@@ -240,39 +240,39 @@ Para testar: faça o "sender" falhar quando `to` terminar com `@fail.com`.
 
 **order-service (`:3000`)**
 
-| Método | Rota | Body / Resposta |
-|---|---|---|
-| `POST` | `/orders` | `{ customerId, customerEmail, items: [{ productId, quantity, unitPrice }] }` → `201 { id, status: "PENDING", total }` |
-| `GET` | `/orders/:id` | `200 { id, status, items, total, cancelReason? }` / `404` |
-| `GET` | `/health` | `200` |
+| Método | Rota          | Body / Resposta                                                                                                       |
+| ------ | ------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `POST` | `/orders`     | `{ customerId, customerEmail, items: [{ productId, quantity, unitPrice }] }` → `201 { id, status: "PENDING", total }` |
+| `GET`  | `/orders/:id` | `200 { id, status, items, total, cancelReason? }` / `404`                                                             |
+| `GET`  | `/health`     | `200`                                                                                                                 |
 
 **catalog-service (`:8000`)**
 
-| Método | Rota | Body / Resposta |
-|---|---|---|
-| `POST` | `/products` | `{ name, price, stock }` → `201 { id, ... }` |
-| `GET` | `/products` | lista |
-| `GET` | `/products/{id}` | `200` / `404` |
-| `PATCH` | `/products/{id}/stock` | `{ quantity }` → ajusta estoque (reposição) |
-| `GET` | `/health` | `200` |
+| Método  | Rota                   | Body / Resposta                              |
+| ------- | ---------------------- | -------------------------------------------- |
+| `POST`  | `/products`            | `{ name, price, stock }` → `201 { id, ... }` |
+| `GET`   | `/products`            | lista                                        |
+| `GET`   | `/products/{id}`       | `200` / `404`                                |
+| `PATCH` | `/products/{id}/stock` | `{ quantity }` → ajusta estoque (reposição)  |
+| `GET`   | `/health`              | `200`                                        |
 
 **payment-service (`:8080`)**
 
-| Método | Rota | Body / Resposta |
-|---|---|---|
-| `GET` | `/payments?orderId=...` | `200 { id, orderId, amount, status }` / `404` |
-| `GET` | `/actuator/health` | `200` |
+| Método | Rota                    | Body / Resposta                               |
+| ------ | ----------------------- | --------------------------------------------- |
+| `GET`  | `/payments?orderId=...` | `200 { id, orderId, amount, status }` / `404` |
+| `GET`  | `/actuator/health`      | `200`                                         |
 
 **notification-service (`:8081`)**: só `GET /health`.
 
 **shipping-service (`:8082`)**
 
-| Método | Rota | Body / Resposta |
-|---|---|---|
-| `GET` | `/shipments?orderId=...` | `200 { id, orderId, status, trackingCode? }` / `404` |
+| Método  | Rota                       | Body / Resposta                                                                           |
+| ------- | -------------------------- | ----------------------------------------------------------------------------------------- |
+| `GET`   | `/shipments?orderId=...`   | `200 { id, orderId, status, trackingCode? }` / `404`                                      |
 | `PATCH` | `/shipments/{id}/dispatch` | `200 { id, status: "DISPATCHED", trackingCode }` / `404` / `409` se não estiver `PENDING` |
-| `PATCH` | `/shipments/{id}/deliver` | `200 { id, status: "DELIVERED" }` / `404` / `409` se não estiver `DISPATCHED` |
-| `GET` | `/health` | `200` |
+| `PATCH` | `/shipments/{id}/deliver`  | `200 { id, status: "DELIVERED" }` / `404` / `409` se não estiver `DISPATCHED`             |
+| `GET`   | `/health`                  | `200`                                                                                     |
 
 > Simplificação consciente: o `unitPrice` vem do cliente no `POST /orders`. Num sistema real o order pegaria o preço do catalog. Fica como desafio extra (fase 9).
 
@@ -282,53 +282,53 @@ Para testar: faça o "sender" falhar quando `to` terminar com `@fail.com`.
 
 ### Ordering (order-service)
 
-| Tipo | Nome | Regras / Invariantes |
-|---|---|---|
-| Aggregate Root | `Order` | Tem ≥ 1 item. Nasce `PENDING`. `confirm()` só se `PENDING`. `cancel(reason)` só se `PENDING`. Total = soma dos itens. Registra domain events internamente (`pullEvents()`) |
-| Entity | `OrderItem` | `quantity > 0`, `unitPrice > 0` |
-| Value Object | `Money` | Não negativo, 2 casas decimais, imutável, `add()`, `multiply()`, igualdade por valor |
-| Value Object | `Email` | Formato válido |
-| Value Object | `OrderStatus` | `PENDING` \| `CONFIRMED` \| `CANCELLED` |
-| Domain Events | `OrderCreated`, `OrderConfirmed`, `OrderCancelled` | |
-| Repository (interface) | `OrderRepository` | `save(order)`, `findById(id)` |
+| Tipo                   | Nome                                               | Regras / Invariantes                                                                                                                                                       |
+| ---------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aggregate Root         | `Order`                                            | Tem ≥ 1 item. Nasce `PENDING`. `confirm()` só se `PENDING`. `cancel(reason)` só se `PENDING`. Total = soma dos itens. Registra domain events internamente (`pullEvents()`) |
+| Entity                 | `OrderItem`                                        | `quantity > 0`, `unitPrice > 0`                                                                                                                                            |
+| Value Object           | `Money`                                            | Não negativo, 2 casas decimais, imutável, `add()`, `multiply()`, igualdade por valor                                                                                       |
+| Value Object           | `Email`                                            | Formato válido                                                                                                                                                             |
+| Value Object           | `OrderStatus`                                      | `PENDING` \| `CONFIRMED` \| `CANCELLED`                                                                                                                                    |
+| Domain Events          | `OrderCreated`, `OrderConfirmed`, `OrderCancelled` |                                                                                                                                                                            |
+| Repository (interface) | `OrderRepository`                                  | `save(order)`, `findById(id)`                                                                                                                                              |
 
 ### Catalog & Inventory (catalog-service)
 
-| Tipo | Nome | Regras / Invariantes |
-|---|---|---|
-| Aggregate Root | `Product` | `name` não vazio, `price > 0`, `stock ≥ 0`. `reserve(qty)` falha se `qty > stock`. `release(qty)` devolve |
-| Aggregate Root | `Reservation` | Uma por `orderId`. Guarda itens reservados (para liberar depois). Status `ACTIVE` / `RELEASED` |
-| Domain Service | `StockReservationService` | Reserva **todos os itens ou nenhum** (se um falhar, nada é reservado) |
-| Value Objects | `Money`, `Quantity` | |
-| Repositories | `ProductRepository`, `ReservationRepository` | |
+| Tipo           | Nome                                         | Regras / Invariantes                                                                                      |
+| -------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Aggregate Root | `Product`                                    | `name` não vazio, `price > 0`, `stock ≥ 0`. `reserve(qty)` falha se `qty > stock`. `release(qty)` devolve |
+| Aggregate Root | `Reservation`                                | Uma por `orderId`. Guarda itens reservados (para liberar depois). Status `ACTIVE` / `RELEASED`            |
+| Domain Service | `StockReservationService`                    | Reserva **todos os itens ou nenhum** (se um falhar, nada é reservado)                                     |
+| Value Objects  | `Money`, `Quantity`                          |                                                                                                           |
+| Repositories   | `ProductRepository`, `ReservationRepository` |                                                                                                           |
 
 ### Payments (payment-service)
 
-| Tipo | Nome | Regras / Invariantes |
-|---|---|---|
-| Aggregate Root | `Payment` | Um por `orderId` (idempotência). Status `APPROVED` / `REJECTED`. `amount > 0` |
-| Value Object | `Money` (use `BigDecimal`) | |
-| Port | `PaymentGateway` | `charge(orderId, amount) → GatewayResult` |
-| Regra do gateway fake | | Recusa se `amount > 1000` (determinístico = fácil de testar) |
+| Tipo                  | Nome                       | Regras / Invariantes                                                          |
+| --------------------- | -------------------------- | ----------------------------------------------------------------------------- |
+| Aggregate Root        | `Payment`                  | Um por `orderId` (idempotência). Status `APPROVED` / `REJECTED`. `amount > 0` |
+| Value Object          | `Money` (use `BigDecimal`) |                                                                               |
+| Port                  | `PaymentGateway`           | `charge(orderId, amount) → GatewayResult`                                     |
+| Regra do gateway fake |                            | Recusa se `amount > 1000` (determinístico = fácil de testar)                  |
 
 ### Notification (notification-service)
 
-| Tipo | Nome | Regras |
-|---|---|---|
-| Entity | `Notification` | `to` é e-mail válido, `template` conhecido (`order-confirmed`, `order-cancelled`, `order-shipped`) |
-| Port | `EmailSender` | `Send(ctx, notification) error` |
-| Adapter | `LogEmailSender` | Imprime no log; falha se `to` termina com `@fail.com` |
+| Tipo    | Nome             | Regras                                                                                             |
+| ------- | ---------------- | -------------------------------------------------------------------------------------------------- |
+| Entity  | `Notification`   | `to` é e-mail válido, `template` conhecido (`order-confirmed`, `order-cancelled`, `order-shipped`) |
+| Port    | `EmailSender`    | `Send(ctx, notification) error`                                                                    |
+| Adapter | `LogEmailSender` | Imprime no log; falha se `to` termina com `@fail.com`                                              |
 
 ### Shipping (shipping-service)
 
-| Tipo | Nome | Regras / Invariantes |
-|---|---|---|
-| Aggregate Root | `Shipment` | Um por `orderId` (idempotência). Nasce `PENDING`. `dispatch()` só se `PENDING` (gera o `TrackingCode`). `deliver()` só se `DISPATCHED`. Só avança, nunca volta. Guarda o `customerEmail` |
-| Value Object | `TrackingCode` | Formato `SF` + 10 dígitos/letras maiúsculas, imutável, igualdade por valor |
-| Value Object | `ShipmentStatus` | `PENDING` \| `DISPATCHED` \| `DELIVERED` (enum nativo do PHP) |
-| Domain Events | `ShipmentCreated`, `ShipmentDispatched`, `ShipmentDelivered` | `ShipmentDispatched` vira o tópico `shipment.dispatched` |
-| Repository (interface) | `ShipmentRepository` | `save(shipment)`, `findById(id)`, `findByOrderId(orderId)` |
-| Ports | `EventPublisher`, `NotificationSender` | Mesmos papéis dos outros serviços (Kafka e RabbitMQ ficam na infra) |
+| Tipo                   | Nome                                                         | Regras / Invariantes                                                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aggregate Root         | `Shipment`                                                   | Um por `orderId` (idempotência). Nasce `PENDING`. `dispatch()` só se `PENDING` (gera o `TrackingCode`). `deliver()` só se `DISPATCHED`. Só avança, nunca volta. Guarda o `customerEmail` |
+| Value Object           | `TrackingCode`                                               | Formato `SF` + 10 dígitos/letras maiúsculas, imutável, igualdade por valor                                                                                                               |
+| Value Object           | `ShipmentStatus`                                             | `PENDING` \| `DISPATCHED` \| `DELIVERED` (enum nativo do PHP)                                                                                                                            |
+| Domain Events          | `ShipmentCreated`, `ShipmentDispatched`, `ShipmentDelivered` | `ShipmentDispatched` vira o tópico `shipment.dispatched`                                                                                                                                 |
+| Repository (interface) | `ShipmentRepository`                                         | `save(shipment)`, `findById(id)`, `findByOrderId(orderId)`                                                                                                                               |
+| Ports                  | `EventPublisher`, `NotificationSender`                       | Mesmos papéis dos outros serviços (Kafka e RabbitMQ ficam na infra)                                                                                                                      |
 
 ---
 
@@ -336,17 +336,17 @@ Para testar: faça o "sender" falhar quando `to` terminar com `@fail.com`.
 
 ### DDD (Domain-Driven Design)
 
-| Conceito | Definição curta | Exemplo no projeto |
-|---|---|---|
-| **Bounded Context** | Fronteira onde um modelo tem significado único | Ordering, Catalog, Payments, Notification, Shipping = 1 serviço cada |
-| **Ubiquitous Language** | Mesmos termos no código e na conversa | "reservar estoque", "confirmar pedido" |
-| **Entity** | Tem identidade; muda ao longo do tempo | `Order`, `Product` |
-| **Value Object** | Sem identidade, imutável, igual por valor | `Money`, `Email` |
-| **Aggregate** | Cluster de objetos com uma raiz que protege invariantes | `Order` + `OrderItem` (só se mexe nos itens pelo `Order`) |
-| **Domain Event** | Fato do passado relevante ao negócio | `OrderCreated` |
-| **Repository** | Abstração de persistência de aggregates (interface no domínio) | `OrderRepository` |
-| **Domain Service** | Regra que envolve vários aggregates e não pertence a nenhum | `StockReservationService` |
-| **Anti-corruption layer** | Tradução entre modelos de contextos diferentes | Consumer que converte o evento Kafka em comando do use case |
+| Conceito                  | Definição curta                                                | Exemplo no projeto                                                   |
+| ------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------- |
+| **Bounded Context**       | Fronteira onde um modelo tem significado único                 | Ordering, Catalog, Payments, Notification, Shipping = 1 serviço cada |
+| **Ubiquitous Language**   | Mesmos termos no código e na conversa                          | "reservar estoque", "confirmar pedido"                               |
+| **Entity**                | Tem identidade; muda ao longo do tempo                         | `Order`, `Product`                                                   |
+| **Value Object**          | Sem identidade, imutável, igual por valor                      | `Money`, `Email`                                                     |
+| **Aggregate**             | Cluster de objetos com uma raiz que protege invariantes        | `Order` + `OrderItem` (só se mexe nos itens pelo `Order`)            |
+| **Domain Event**          | Fato do passado relevante ao negócio                           | `OrderCreated`                                                       |
+| **Repository**            | Abstração de persistência de aggregates (interface no domínio) | `OrderRepository`                                                    |
+| **Domain Service**        | Regra que envolve vários aggregates e não pertence a nenhum    | `StockReservationService`                                            |
+| **Anti-corruption layer** | Tradução entre modelos de contextos diferentes                 | Consumer que converte o evento Kafka em comando do use case          |
 
 ### Clean Architecture
 
@@ -362,22 +362,22 @@ Para testar: faça o "sender" falhar quando `to` terminar com `@fail.com`.
 
 Pirâmide do projeto:
 
-| Nível | O que testa | Dependências | Velocidade |
-|---|---|---|---|
-| **Unit** | Entities, VOs, use cases | Repositório em memória, publisher fake | ms |
-| **Integration** | Repositórios reais, producers/consumers | Testcontainers (Postgres, Kafka, RabbitMQ) | s |
-| **E2E** | Endpoint HTTP completo | App de pé + containers | s |
+| Nível           | O que testa                             | Dependências                               | Velocidade |
+| --------------- | --------------------------------------- | ------------------------------------------ | ---------- |
+| **Unit**        | Entities, VOs, use cases                | Repositório em memória, publisher fake     | ms         |
+| **Integration** | Repositórios reais, producers/consumers | Testcontainers (Postgres, Kafka, RabbitMQ) | s          |
+| **E2E**         | Endpoint HTTP completo                  | App de pé + containers                     | s          |
 
 Test doubles: **fake** (implementação simples real, ex.: repo em memória — prefira), **stub** (retorno fixo), **spy/mock** (verifica chamadas — use para publishers).
 
 ### OOP
 
-| Pilar | Resumo |
-|---|---|
+| Pilar          | Resumo                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------ |
 | Encapsulamento | Estado privado; muda só por métodos que garantem invariantes (`order.confirm()`, nunca `order.status = ...`) |
-| Abstração | Expor o *quê*, esconder o *como* (`PaymentGateway`) |
-| Herança | Reaproveitar comportamento (`AggregateRoot` base). Use pouco |
-| Polimorfismo | Várias implementações da mesma interface (repo em memória vs Postgres) |
+| Abstração      | Expor o _quê_, esconder o _como_ (`PaymentGateway`)                                                          |
+| Herança        | Reaproveitar comportamento (`AggregateRoot` base). Use pouco                                                 |
+| Polimorfismo   | Várias implementações da mesma interface (repo em memória vs Postgres)                                       |
 
 **SOLID** em uma linha cada:
 
@@ -408,16 +408,16 @@ Test doubles: **fake** (implementação simples real, ex.: repo em memória — 
 
 ### Quem faz o quê
 
-| Peça | Camada | Responsabilidade | NÃO faz |
-|---|---|---|---|
-| **Controller** | presentation | Recebe HTTP, valida formato (DTO), chama o use case, mapeia resultado/erro para status HTTP | Regra de negócio, acesso a banco |
-| **Consumer** | presentation | Recebe mensagem, desserializa, checa idempotência, chama o use case, ack/commit | Regra de negócio |
-| **Use Case** | application | **Uma ação de negócio** (`CreateOrder`, `ReserveStock`). Carrega aggregates, chama métodos do domínio, salva, publica eventos | Saber de HTTP, Kafka ou SQL |
-| **Service (de domínio)** | domain | Regra que envolve mais de um aggregate | Persistir, publicar |
-| **Entity / VO** | domain | Garante invariantes | Saber que existe banco |
-| **Repository (interface)** | domain | Contrato de persistência | — |
-| **Repository (impl)** | infra | SQL/ORM, mapeia tabela ↔ entidade | Regra de negócio |
-| **Publisher (impl)** | infra | Serializa e envia para Kafka/RabbitMQ | Decidir *quando* publicar |
+| Peça                       | Camada       | Responsabilidade                                                                                                              | NÃO faz                          |
+| -------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| **Controller**             | presentation | Recebe HTTP, valida formato (DTO), chama o use case, mapeia resultado/erro para status HTTP                                   | Regra de negócio, acesso a banco |
+| **Consumer**               | presentation | Recebe mensagem, desserializa, checa idempotência, chama o use case, ack/commit                                               | Regra de negócio                 |
+| **Use Case**               | application  | **Uma ação de negócio** (`CreateOrder`, `ReserveStock`). Carrega aggregates, chama métodos do domínio, salva, publica eventos | Saber de HTTP, Kafka ou SQL      |
+| **Service (de domínio)**   | domain       | Regra que envolve mais de um aggregate                                                                                        | Persistir, publicar              |
+| **Entity / VO**            | domain       | Garante invariantes                                                                                                           | Saber que existe banco           |
+| **Repository (interface)** | domain       | Contrato de persistência                                                                                                      | —                                |
+| **Repository (impl)**      | infra        | SQL/ORM, mapeia tabela ↔ entidade                                                                                             | Regra de negócio                 |
+| **Publisher (impl)**       | infra        | Serializa e envia para Kafka/RabbitMQ                                                                                         | Decidir _quando_ publicar        |
 
 > "Service" no NestJS/Spring costuma virar um saco de regras. Aqui, **use case** é a classe da aplicação; **service** só para regra de domínio que não cabe numa entity.
 
@@ -718,6 +718,7 @@ Escreva **um teste por vez**, nesta ordem (domínio → use case → infra → e
 ### order-service
 
 **Domain — `Money`**
+
 - [ ] cria com valor válido
 - [ ] rejeita valor negativo
 - [ ] `add` soma e retorna novo objeto (imutável)
@@ -725,6 +726,7 @@ Escreva **um teste por vez**, nesta ordem (domínio → use case → infra → e
 - [ ] dois `Money` com mesmo valor são iguais
 
 **Domain — `Order`**
+
 - [ ] cria com status `PENDING` e calcula total
 - [ ] rejeita pedido sem itens
 - [ ] rejeita item com quantidade ≤ 0
@@ -736,6 +738,7 @@ Escreva **um teste por vez**, nesta ordem (domínio → use case → infra → e
 - [ ] `pullEvents()` devolve e limpa a lista
 
 **Application**
+
 - [ ] `CreateOrder` salva no repositório e publica `order.created`
 - [ ] `CreateOrder` não publica nada se o domínio rejeitar
 - [ ] `ConfirmOrder` confirma, publica `order.confirmed` e envia comando de e-mail
@@ -744,11 +747,13 @@ Escreva **um teste por vez**, nesta ordem (domínio → use case → infra → e
 - [ ] processar o mesmo evento duas vezes não muda nada (idempotência)
 
 **Integration / E2E**
+
 - [ ] repositório Postgres salva e recupera um `Order` com itens
 - [ ] `POST /orders` → 201; body inválido → 400
 - [ ] `GET /orders/:id` inexistente → 404
 
 ### catalog-service
+
 - [ ] `Product` rejeita preço ≤ 0 e estoque negativo
 - [ ] `reserve(qty)` diminui o estoque; `qty > stock` lança `InsufficientStock`
 - [ ] `release(qty)` devolve estoque
@@ -760,6 +765,7 @@ Escreva **um teste por vez**, nesta ordem (domínio → use case → infra → e
 - [ ] `POST /products` → 201; `GET /products/{id}` inexistente → 404
 
 ### payment-service
+
 - [ ] `Payment` aprovado/rejeitado a partir do resultado do gateway
 - [ ] `FakePaymentGateway` recusa `amount > 1000`
 - [ ] `ProcessPayment` salva e publica `payment.approved`
@@ -768,6 +774,7 @@ Escreva **um teste por vez**, nesta ordem (domínio → use case → infra → e
 - [ ] `GET /payments?orderId=` → 200 / 404
 
 ### notification-service
+
 - [ ] `NewNotification` rejeita e-mail inválido e template desconhecido
 - [ ] `SendNotification` chama o `EmailSender` com os dados certos
 - [ ] `SendNotification` propaga erro do sender
@@ -778,6 +785,7 @@ Escreva **um teste por vez**, nesta ordem (domínio → use case → infra → e
 - [ ] template `order-shipped` é aceito
 
 ### shipping-service
+
 - [ ] `TrackingCode` rejeita formato inválido; dois com o mesmo valor são iguais
 - [ ] `Shipment` nasce `PENDING` e registra `ShipmentCreated`
 - [ ] `dispatch()` muda para `DISPATCHED`, gera o `TrackingCode` e registra `ShipmentDispatched`
@@ -792,6 +800,7 @@ Escreva **um teste por vez**, nesta ordem (domínio → use case → infra → e
 - [ ] integração: o consumer lê `order.confirmed` de um Kafka real e cria o `Shipment`
 
 ### terraform
+
 - [ ] `terraform fmt -check` e `terraform validate` passam
 - [ ] `terraform test` (`command = plan`): existe um `KafkaTopic` para cada item da lista de tópicos da seção 3.2
 - [ ] `terraform test` (`command = plan`): a fila `notifications.email` tem `x-dead-letter-exchange = notifications.dlx`
@@ -803,14 +812,15 @@ Escreva **um teste por vez**, nesta ordem (domínio → use case → infra → e
 
 Você escreve o `infra/docker-compose.yml`. Ele precisa ter:
 
-| Serviço | Imagem sugerida | Portas | Observações |
-|---|---|---|---|
-| Postgres | `postgres:17` | 5432 | Crie 4 databases: `orders`, `catalog`, `payments`, `shipping` (script em `/docker-entrypoint-initdb.d`) |
-| Kafka | `apache/kafka` (modo **KRaft**, sem Zookeeper) | 9092 | Configure `KAFKA_ADVERTISED_LISTENERS` para funcionar de fora do container (`localhost:9092`) e de dentro (`kafka:29092`) |
-| Kafka UI | `provectuslabs/kafka-ui` ou `kafbat/kafka-ui` | 8090 | Ver tópicos, mensagens, consumer groups e lag |
-| RabbitMQ | `rabbitmq:4-management` | 5672, 15672 | Painel em `http://localhost:15672` (guest/guest) |
+| Serviço  | Imagem sugerida                                | Portas      | Observações                                                                                                               |
+| -------- | ---------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Postgres | `postgres:17`                                  | 5432        | Crie 4 databases: `orders`, `catalog`, `payments`, `shipping` (script em `/docker-entrypoint-initdb.d`)                   |
+| Kafka    | `apache/kafka` (modo **KRaft**, sem Zookeeper) | 9092        | Configure `KAFKA_ADVERTISED_LISTENERS` para funcionar de fora do container (`localhost:9092`) e de dentro (`kafka:29092`) |
+| Kafka UI | `provectuslabs/kafka-ui` ou `kafbat/kafka-ui`  | 8090        | Ver tópicos, mensagens, consumer groups e lag                                                                             |
+| RabbitMQ | `rabbitmq:4-management`                        | 5672, 15672 | Painel em `http://localhost:15672` (guest/guest)                                                                          |
 
 Checklist:
+
 - [ ] `docker compose up -d` sobe tudo
 - [ ] Criar os tópicos (script ou `kafka-topics.sh` dentro do container) com 3 partições
 - [ ] Ver os tópicos no Kafka UI
@@ -828,19 +838,19 @@ Use **kind** (Kubernetes in Docker) localmente. Ferramentas: `kind`, `kubectl`, 
 
 ### 10.1 Conceitos que você vai usar
 
-| Recurso | Para quê |
-|---|---|
-| **Namespace** | Isolar o projeto (`shopflow`) |
-| **Deployment** | Mantém N réplicas de um Pod rodando; faz rolling update |
-| **Service** (ClusterIP) | DNS interno estável (`order-service.shopflow.svc`) e load balancing entre pods |
-| **ConfigMap** | Configuração não sensível (URLs do Kafka, nomes de tópicos) |
-| **Secret** | Senhas do banco e do RabbitMQ |
-| **Ingress** | Entrada HTTP única roteando por path para cada Service |
-| **Probes** | `readinessProbe` (pode receber tráfego?) e `livenessProbe` (está vivo?) |
-| **Resources** | `requests` / `limits` de CPU e memória |
-| **HPA** | Escala réplicas por CPU (precisa do `metrics-server`) |
-| **Operator / CRD** | Software que gerencia sistemas complexos (Kafka, RabbitMQ) via recursos customizados |
-| **StatefulSet + PVC** | Para o Postgres (dados persistentes) |
+| Recurso                 | Para quê                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------ |
+| **Namespace**           | Isolar o projeto (`shopflow`)                                                        |
+| **Deployment**          | Mantém N réplicas de um Pod rodando; faz rolling update                              |
+| **Service** (ClusterIP) | DNS interno estável (`order-service.shopflow.svc`) e load balancing entre pods       |
+| **ConfigMap**           | Configuração não sensível (URLs do Kafka, nomes de tópicos)                          |
+| **Secret**              | Senhas do banco e do RabbitMQ                                                        |
+| **Ingress**             | Entrada HTTP única roteando por path para cada Service                               |
+| **Probes**              | `readinessProbe` (pode receber tráfego?) e `livenessProbe` (está vivo?)              |
+| **Resources**           | `requests` / `limits` de CPU e memória                                               |
+| **HPA**                 | Escala réplicas por CPU (precisa do `metrics-server`)                                |
+| **Operator / CRD**      | Software que gerencia sistemas complexos (Kafka, RabbitMQ) via recursos customizados |
+| **StatefulSet + PVC**   | Para o Postgres (dados persistentes)                                                 |
 
 ### 10.2 Passo a passo
 
@@ -878,36 +888,36 @@ Na seção 10 você montou a plataforma (cluster, ingress, operators, tópicos, 
 
 ### 11.1 Escopo: o que é Terraform e o que fica em `k8s/`
 
-| Camada | Ferramenta | Por quê |
-|---|---|---|
-| **Plataforma:** cluster kind, ingress-nginx, Strimzi, RabbitMQ Operators, metrics-server, namespace, `Kafka`, `KafkaTopic`, `RabbitmqCluster`, `Exchange`/`Queue`/`Binding` | **Terraform** | Muda pouco, tem dependências entre si (operator antes do recurso) e se beneficia de `plan` e `destroy` |
-| **Apps:** Deployments, Services, ConfigMaps, Ingress dos 5 serviços | **YAML em `k8s/`** (`kubectl apply -k`) | Muda a cada release; o ciclo build → load → apply é do dia a dia de quem desenvolve |
+| Camada                                                                                                                                                                      | Ferramenta                              | Por quê                                                                                                |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Plataforma:** cluster kind, ingress-nginx, Strimzi, RabbitMQ Operators, metrics-server, namespace, `Kafka`, `KafkaTopic`, `RabbitmqCluster`, `Exchange`/`Queue`/`Binding` | **Terraform**                           | Muda pouco, tem dependências entre si (operator antes do recurso) e se beneficia de `plan` e `destroy` |
+| **Apps:** Deployments, Services, ConfigMaps, Ingress dos 5 serviços                                                                                                         | **YAML em `k8s/`** (`kubectl apply -k`) | Muda a cada release; o ciclo build → load → apply é do dia a dia de quem desenvolve                    |
 
 > Não é obrigatório separar assim. Terraform consegue aplicar Deployments também, mas você perderia o que a seção 10 ensina (YAML, `kubectl`, rolling update) e misturaria o ritmo de mudança de infra e de app.
 
 ### 11.2 Conceitos que você vai usar
 
-| Conceito | Para quê |
-|---|---|
-| **Provider** | Plugin que fala com uma API (kind, Helm, Kubernetes). Versão travada em `versions.tf` |
-| **Resource / Data source** | Cria e gerencia algo / só lê algo que já existe |
-| **Variable / Output / Locals** | Entrada, saída e valores calculados do módulo |
-| **State** | Arquivo onde o Terraform guarda o que criou. É ele que permite o `plan` comparar. **Nunca edite na mão; não commite** (`.gitignore`) |
-| **`plan` / `apply` / `destroy`** | Mostra a diferença, aplica, remove tudo |
-| **Módulo** | Pasta com `.tf` reutilizável, chamada com `module "x" { source = ... }` |
-| **`for_each`** | Uma instância do recurso por item de uma lista/mapa (um `KafkaTopic` por tópico) |
-| **`depends_on`** | Dependência que o Terraform não consegue inferir (operator antes dos recursos do operator) |
-| **Drift** | Diferença entre o state e o que existe de fato (alguém mexeu na mão) |
-| **`terraform test`** | Testes em `*.tftest.hcl`, com `command = plan` (sem criar nada) e `mock_provider` |
+| Conceito                         | Para quê                                                                                                                             |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Provider**                     | Plugin que fala com uma API (kind, Helm, Kubernetes). Versão travada em `versions.tf`                                                |
+| **Resource / Data source**       | Cria e gerencia algo / só lê algo que já existe                                                                                      |
+| **Variable / Output / Locals**   | Entrada, saída e valores calculados do módulo                                                                                        |
+| **State**                        | Arquivo onde o Terraform guarda o que criou. É ele que permite o `plan` comparar. **Nunca edite na mão; não commite** (`.gitignore`) |
+| **`plan` / `apply` / `destroy`** | Mostra a diferença, aplica, remove tudo                                                                                              |
+| **Módulo**                       | Pasta com `.tf` reutilizável, chamada com `module "x" { source = ... }`                                                              |
+| **`for_each`**                   | Uma instância do recurso por item de uma lista/mapa (um `KafkaTopic` por tópico)                                                     |
+| **`depends_on`**                 | Dependência que o Terraform não consegue inferir (operator antes dos recursos do operator)                                           |
+| **Drift**                        | Diferença entre o state e o que existe de fato (alguém mexeu na mão)                                                                 |
+| **`terraform test`**             | Testes em `*.tftest.hcl`, com `command = plan` (sem criar nada) e `mock_provider`                                                    |
 
 ### 11.3 O que provisionar
 
-| Módulo | Providers | Recursos |
-|---|---|---|
-| `cluster` | `tehcyx/kind` | `kind_cluster` com portas 80/443 expostas para o ingress |
-| `cluster` (continuação) | `hashicorp/helm`, `hashicorp/kubernetes` | `kubernetes_namespace` (`shopflow`), `helm_release` de `ingress-nginx`, `metrics-server`, Strimzi, RabbitMQ Cluster Operator e Messaging Topology Operator |
-| `messaging` | `hashicorp/kubernetes` | `kubernetes_manifest` de `Kafka` (KRaft, com `KafkaNodePool`), um `KafkaTopic` por item da lista da [seção 3.2](#32-tópicos-kafka) via `for_each`, `RabbitmqCluster`, e `Exchange` / `Queue` / `Binding` da [seção 3.3](#33-rabbitmq) (incluindo a DLX) |
-| `database` | `hashicorp/kubernetes` | `StatefulSet` + PVC + Service do Postgres, `Secret` com as senhas (valores vindos de `variable` com `sensitive = true`) e as 4 databases |
+| Módulo                  | Providers                                | Recursos                                                                                                                                                                                                                                                |
+| ----------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cluster`               | `tehcyx/kind`                            | `kind_cluster` com portas 80/443 expostas para o ingress                                                                                                                                                                                                |
+| `cluster` (continuação) | `hashicorp/helm`, `hashicorp/kubernetes` | `kubernetes_namespace` (`shopflow`), `helm_release` de `ingress-nginx`, `metrics-server`, Strimzi, RabbitMQ Cluster Operator e Messaging Topology Operator                                                                                              |
+| `messaging`             | `hashicorp/kubernetes`                   | `kubernetes_manifest` de `Kafka` (KRaft, com `KafkaNodePool`), um `KafkaTopic` por item da lista da [seção 3.2](#32-tópicos-kafka) via `for_each`, `RabbitmqCluster`, e `Exchange` / `Queue` / `Binding` da [seção 3.3](#33-rabbitmq) (incluindo a DLX) |
+| `database`              | `hashicorp/kubernetes`                   | `StatefulSet` + PVC + Service do Postgres, `Secret` com as senhas (valores vindos de `variable` com `sensitive = true`) e as 4 databases                                                                                                                |
 
 Os tópicos ficam numa lista única:
 
@@ -960,14 +970,16 @@ Cada fase tem um "pronto quando". Não avance sem fechar a anterior.
 As tasks de cada fase, com dependências e critérios, estão em [`backlog/`](./backlog/README.md).
 
 ### Fase 0 — Fundamentos e infra (1–2 dias)
+
 - [ ] Ler as seções 2–6 deste guia
-- [ ] `git init` no monorepo
+- [x] `git init` no monorepo
 - [ ] Docker Compose com Postgres, Kafka, Kafka UI, RabbitMQ (seção 9)
 - [ ] Fazer os exercícios manuais de Kafka e RabbitMQ
 
 **Pronto quando:** você explica a diferença entre consumer group no Kafka e fila no RabbitMQ.
 
 ### Fase 1 — order-service sozinho (NestJS + TDD)
+
 - [ ] Criar o projeto e montar a árvore da seção 7.1
 - [ ] TDD do domínio: `Money`, `Email`, `OrderItem`, `Order` (backlog da seção 8)
 - [ ] TDD dos use cases `CreateOrder` e `GetOrder` com repo **em memória** e publisher **fake**
@@ -978,6 +990,7 @@ As tasks de cada fase, com dependências e critérios, estão em [`backlog/`](./
 **Pronto quando:** `POST /orders` e `GET /orders/:id` funcionam, publicador ainda é fake, todos os testes verdes.
 
 ### Fase 2 — catalog-service + Kafka (FastAPI)
+
 - [ ] Domínio e use cases do catálogo com TDD
 - [ ] CRUD de produtos
 - [ ] No order: trocar o publisher fake pelo `KafkaEventPublisher` (só a infra muda!)
@@ -987,6 +1000,7 @@ As tasks de cada fase, com dependências e critérios, estão em [`backlog/`](./
 **Pronto quando:** criar um pedido baixa o estoque no catalog e você vê os eventos no Kafka UI.
 
 ### Fase 3 — payment-service + saga completa (Spring)
+
 - [ ] Domínio, `FakePaymentGateway` e `ProcessPayment` com TDD
 - [ ] Consumer de `stock.reserved` → publica `payment.approved/rejected`
 - [ ] No order: consumers de `stock.failed`, `payment.approved`, `payment.rejected` → `ConfirmOrder` / `CancelOrder`
@@ -995,6 +1009,7 @@ As tasks de cada fase, com dependências e critérios, estão em [`backlog/`](./
 **Pronto quando:** pedido de R$ 100 termina `CONFIRMED`; pedido de R$ 2000 termina `CANCELLED` e o estoque volta.
 
 ### Fase 4 — notification-service + RabbitMQ (Go)
+
 - [ ] Domínio e use case com TDD
 - [ ] Consumer RabbitMQ com ack manual, retry com header e DLQ
 - [ ] No order: `RabbitMQNotificationSender` publicando `email.send`
@@ -1003,6 +1018,7 @@ As tasks de cada fase, com dependências e critérios, estão em [`backlog/`](./
 **Pronto quando:** pedido confirmado gera log de e-mail; `to` com `@fail.com` termina na DLQ após 3 tentativas.
 
 ### Fase 5 — shipping-service (Laravel)
+
 - [ ] Criar o projeto e montar a árvore da seção 7.5
 - [ ] TDD do domínio: `TrackingCode`, `ShipmentStatus`, `Shipment` (backlog da seção 8)
 - [ ] TDD dos use cases `CreateShipment`, `DispatchShipment`, `DeliverShipment` com repo **em memória** e publisher/sender **fakes**
@@ -1014,6 +1030,7 @@ As tasks de cada fase, com dependências e critérios, estão em [`backlog/`](./
 **Pronto quando:** um pedido confirmado gera um `Shipment`; `PATCH /shipments/{id}/dispatch` publica `shipment.dispatched` no Kafka e o e-mail `order-shipped` aparece no log do notification.
 
 ### Fase 6 — Containers
+
 - [ ] Dockerfile **multi-stage** para cada serviço (build → imagem final pequena; Go em `distroless`/`scratch`; Laravel com `composer install --no-dev` e `ext-rdkafka`)
 - [ ] Rodar o sistema todo pelo compose (serviços + infra); o shipping sobe em dois containers da mesma imagem (web e worker)
 - [ ] Health checks em todos
@@ -1021,12 +1038,14 @@ As tasks de cada fase, com dependências e critérios, estão em [`backlog/`](./
 **Pronto quando:** `docker compose up` sobe os 5 serviços e os fluxos das fases 3 e 5 funcionam.
 
 ### Fase 7 — Kubernetes
+
 - [ ] Seção 10 inteira (incluindo `shipping-web` e `shipping-worker`)
 - [ ] Exercícios da seção 10.3
 
 **Pronto quando:** o fluxo completo funciona chamando o Ingress e você consegue escalar o catalog.
 
 ### Fase 8 — Terraform (infra como código)
+
 - [ ] Seção 11 inteira: módulos `cluster`, `messaging` e `database`
 - [ ] Tópicos Kafka com `for_each`; exchange, filas e DLX do RabbitMQ como recursos
 - [ ] `terraform fmt`, `validate` e `terraform test` verdes
@@ -1035,6 +1054,7 @@ As tasks de cada fase, com dependências e critérios, estão em [`backlog/`](./
 **Pronto quando:** `terraform apply` num ambiente limpo sobe cluster, operators, tópicos, filas e Postgres, e depois `kubectl apply -k k8s/` deixa o fluxo completo funcionando; `terraform plan` seguinte não mostra mudanças.
 
 ### Fase 9 — Extras (escolha)
+
 - [ ] **Transactional Outbox:** salvar o evento na mesma transação do aggregate e publicar depois (resolve "salvou mas não publicou")
 - [ ] **Schema Registry** + Avro/Protobuf para os eventos
 - [ ] Order buscar o preço no catalog (gRPC ou réplica local via eventos `product.updated`)
@@ -1048,26 +1068,27 @@ As tasks de cada fase, com dependências e critérios, estão em [`backlog/`](./
 
 ## 13. Convenções
 
-| Item | Convenção |
-|---|---|
-| Nome de tópico | `<agregado>.<fato no passado>` → `order.created`, `payment.rejected`, `shipment.dispatched` |
+| Item             | Convenção                                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Nome de tópico   | `<agregado>.<fato no passado>` → `order.created`, `payment.rejected`, `shipment.dispatched`                                                |
 | Versão de evento | Campo `version`. Mudança **compatível** (adicionar campo opcional) mantém versão. Mudança incompatível → nova versão e período com as duas |
-| Chave Kafka | Sempre o `orderId` |
-| IDs | UUID v7 (ordenável por tempo) ou ULID |
-| Datas | ISO-8601 em UTC |
-| Dinheiro | Decimal (nunca `float` para somar dinheiro). No JSON, número com 2 casas |
-| Erros HTTP | `400` validação · `404` não encontrado · `409` conflito de estado · `422` regra de negócio violada |
-| Corpo de erro | `{ "error": "ORDER_NOT_FOUND", "message": "..." }` |
-| Commits | Conventional Commits: `feat(order): ...`, `test(catalog): ...`, `fix(payment): ...`, `feat(shipping): ...`, `feat(infra): ...` |
-| Terraform | Versões de provider travadas; `terraform fmt` antes de commitar; **state e `*.tfvars` com segredo fora do git** |
-| Config | Sempre por variável de ambiente (12-factor) |
-| Testes manuais | Arquivo `.http` (extensão REST Client do VS Code) |
+| Chave Kafka      | Sempre o `orderId`                                                                                                                         |
+| IDs              | UUID v7 (ordenável por tempo) ou ULID                                                                                                      |
+| Datas            | ISO-8601 em UTC                                                                                                                            |
+| Dinheiro         | Decimal (nunca `float` para somar dinheiro). No JSON, número com 2 casas                                                                   |
+| Erros HTTP       | `400` validação · `404` não encontrado · `409` conflito de estado · `422` regra de negócio violada                                         |
+| Corpo de erro    | `{ "error": "ORDER_NOT_FOUND", "message": "..." }`                                                                                         |
+| Commits          | Conventional Commits: `feat(order): ...`, `test(catalog): ...`, `fix(payment): ...`, `feat(shipping): ...`, `feat(infra): ...`             |
+| Terraform        | Versões de provider travadas; `terraform fmt` antes de commitar; **state e `*.tfvars` com segredo fora do git**                            |
+| Config           | Sempre por variável de ambiente (12-factor)                                                                                                |
+| Testes manuais   | Arquivo `.http` (extensão REST Client do VS Code)                                                                                          |
 
 ---
 
 ## 14. Referências
 
 **Frameworks e linguagens**
+
 - NestJS — https://docs.nestjs.com
 - FastAPI — https://fastapi.tiangolo.com
 - Spring Boot — https://docs.spring.io/spring-boot/
@@ -1076,27 +1097,32 @@ As tasks de cada fase, com dependências e critérios, estão em [`backlog/`](./
 - laravel-kafka — https://github.com/mateusjunges/laravel-kafka · php-amqplib — https://github.com/php-amqplib/php-amqplib
 
 **Mensageria**
+
 - Kafka — https://kafka.apache.org/documentation/
 - RabbitMQ — https://www.rabbitmq.com/docs · tutoriais oficiais (há versão em cada linguagem do projeto)
 
 **Kubernetes**
+
 - Kubernetes — https://kubernetes.io/docs/
 - kind — https://kind.sigs.k8s.io
 - Strimzi — https://strimzi.io/docs/
 - RabbitMQ Cluster Operator — https://www.rabbitmq.com/kubernetes/operator/operator-overview
 
 **Terraform**
+
 - Terraform — https://developer.hashicorp.com/terraform/docs · `terraform test` — https://developer.hashicorp.com/terraform/language/tests
 - Provider kind — https://registry.terraform.io/providers/tehcyx/kind/latest/docs
 - Provider Helm — https://registry.terraform.io/providers/hashicorp/helm/latest/docs
 - Provider Kubernetes — https://registry.terraform.io/providers/hashicorp/kubernetes/latest/docs
 
 **Testes**
+
 - Testcontainers — https://testcontainers.com (tem módulo para Node, Python, Java e Go)
 
 **Livros / conteúdos**
-- *Domain-Driven Design* — Eric Evans · *Implementing DDD* — Vaughn Vernon
-- *Clean Architecture* — Robert C. Martin
-- *Test-Driven Development: By Example* — Kent Beck
-- *Building Microservices* — Sam Newman
+
+- _Domain-Driven Design_ — Eric Evans · _Implementing DDD_ — Vaughn Vernon
+- _Clean Architecture_ — Robert C. Martin
+- _Test-Driven Development: By Example_ — Kent Beck
+- _Building Microservices_ — Sam Newman
 - microservices.io (padrões: Saga, Outbox, Database per Service) — Chris Richardson
