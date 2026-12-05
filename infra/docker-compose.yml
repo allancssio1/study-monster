@@ -14,5 +14,21 @@ services:
       interval: 5s
       retries: 10
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    ports:
+      - '5672:5672'
+      - '15672:15672'
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'check_running']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    hostname: 'rabbitmq'
+
 volumes:
   pgdata:
+  rabbitmq_data:
