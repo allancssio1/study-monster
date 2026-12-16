@@ -46,6 +46,16 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          '/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list',
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 15s
 
   kafka-ui:
     image: kafbat/kafka-ui:v1.3.0
@@ -56,6 +66,23 @@ services:
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: 'kafka:29092'
     depends_on:
       - kafka
+
+  kafka-init:
+    image: apache/kafka:4.0.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        for topic in order.created stock.reserved stock.failed payment.approved payment.rejected order.confirmed order.cancelled shipment.dispatched; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 \
+            --create --if-not-exists --topic "$$topic" \
+            --partitions 3 --replication-factor 1
+        done
+        echo "Tópicos prontos"
 
 volumes:
   pgdata:
