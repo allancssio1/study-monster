@@ -32,3 +32,14 @@ Os guias dizem: "o código, as dependências e os projetos são seus".
   aponte o que falta, não corrija.
 - Mudanças que não pertencem à issue (ex.: formatação em outro arquivo) ficam fora do commit dela.
 - Convenção de commits e de branch: [README.md](README.md#convenção-de-commits).
+
+## Delegação (economia de modelo)
+
+O modelo principal decide e revisa. A execução vai para os agentes de [`.claude/agents/`](.claude/agents/), que usam Sonnet:
+
+- `backlog-writer`: escrever ou ajustar guias, backlog e README.
+- `repo-ops`: branch, commits, PR e issues.
+
+Esta seção é a autorização do desenvolvedor para usar esses dois agentes sem perguntar. Ela não dispensa o pedido
+explícito para commit, push, PR ou issue. Ao delegar, passe o plano completo, porque o agente não vê a conversa.
+Confira o resultado antes de dar como pronto. Mudança de uma ou duas linhas não compensa delegar.
