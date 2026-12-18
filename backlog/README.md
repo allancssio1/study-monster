@@ -14,13 +14,15 @@ Este backlog transforma os guias [`01-arquitetura-e-roadmap.md`](../01-arquitetu
 | [`05-shipping-service.md`](./05-shipping-service.md) | `SHP` | Laravel / PHP, contexto Shipping | 5 e 6 |
 | [`06-kubernetes.md`](./06-kubernetes.md) | `K8S` | Plataforma, apps e exercícios no kind | 7 |
 | [`07-terraform.md`](./07-terraform.md) | `TF` | Plataforma como código | 8 |
+| [`08-assistant-service.md`](./08-assistant-service.md) | `AI` | **Trilha IA**: Python, LLM, RAG, agente, MCP e produção (FastAPI / Python + Claude, contexto Assistance) | IA-1 a IA-7 |
 
 Os extras (fase 9 do roadmap) ficam fora: escolha um deles quando chegar lá e peça os épicos.
 
 ## Como ler uma task
 
-- **Tipo:** `setup`, `domain`, `use-case`, `api`, `persistence`, `messaging`, `test-integration`, `test-e2e`, `infra` ou `exercise`.
-- **Fase:** a fase do roadmap (seção 12 do guia 01) em que a task deve ser feita.
+- **Tipo:** `setup`, `domain`, `use-case`, `api`, `persistence`, `messaging`, `test-integration`, `test-e2e`, `infra`, `exercise` ou `eval`. O `eval` mede a qualidade da saída de um modelo de linguagem (LLM) sobre um conjunto fixo de casos e compara com um limiar. O resultado varia e a chamada custa token, por isso o eval roda sob demanda e não faz parte do teste padrão.
+- **Estimativa:** horas inteiras (1 a 3) para a task. Só as tasks `AI-*` têm este campo, porque a Trilha IA tem prazo por semana (veja o arquivo 08). É estimativa, não promessa.
+- **Fase:** a fase do roadmap (seção 12 do guia 01) em que a task deve ser feita. Na Trilha IA as fases são `IA-1` a `IA-7`.
 - **Depende de:** IDs que precisam estar prontos antes. Dependência entre serviços aparece explícita (por exemplo, `CAT-22` depende de `ORD-27`).
 - **Contexto:** o que fazer e por quê, sem receita.
 - **Pronto quando:** critérios que você consegue verificar (teste que existe e passa, comportamento observável).
@@ -39,9 +41,18 @@ IDs: `<PREFIXO>-E<n>` é épico e `<PREFIXO>-<nn>` é task. A numeração das ta
 
 ## Ordem de execução por fase
 
+> **Caminho atual: `INF-07` → Trilha IA (`AI-01` em diante).** As fases 1 a 8 abaixo ficam **pausadas** e são retomadas depois da trilha. A primeira sugestão para retomar é o `catalog-service`, porque também é Python. A `INF-08` (RabbitMQ) é feita antes da task de escalonamento da IA-4 (`AI-49`). A Trilha IA não depende dos outros serviços: um script publica eventos de exemplo no Kafka no lugar deles (`AI-38`). Só a `AI-E7` espera pelos serviços reais.
+
 | Fase | Foco | Tasks |
 |---|---|---|
 | 0 | Fundamentos e infra | `INF-01` a `INF-08` |
+| IA-1 | Python na prática | `AI-01` a `AI-09` |
+| IA-2 | Extrator de contratos | `AI-10` a `AI-21` |
+| IA-3 | RAG com citações | `AI-22` a `AI-37` |
+| IA-4 | Agente de suporte | `AI-38` a `AI-52` |
+| IA-5 | MCP, guardrails e aprovação humana | `AI-53` a `AI-62` |
+| IA-6 | Produção | `AI-63` a `AI-72` |
+| IA-7 | Integração com a loja real (sem data, depois das fases 1 a 5) | `AI-73` a `AI-78` |
 | 1 | order-service sozinho | `ORD-01` a `ORD-11`, `ORD-15` a `ORD-23` |
 | 2 | catalog + primeiro Kafka | `CAT-01` a `CAT-10`, `CAT-12` a `CAT-22`, `CAT-25`, `ORD-25` a `ORD-27` |
 | 3 | payment + saga completa | `PAY-01` a `PAY-18`, `ORD-12` a `ORD-14`, `ORD-24`, `ORD-28` a `ORD-30`, `CAT-11`, `CAT-23`, `CAT-24` |
@@ -65,7 +76,11 @@ Dentro de uma fase, alterne entre serviços só quando uma dependência pedir. O
 | `NOT-13`, `SHP-25` | `ORD-33`, `NOT-04` | Comandos de e-mail precisam chegar e o template `order-shipped` precisa existir |
 | `K8S-07` a `K8S-11` | `*-34`/`*-26`/`*-19`/`*-14` | Cada app precisa da imagem Docker |
 | `TF-01` | `K8S-14` | Faça na mão antes de virar código |
+| `AI-01` | `INF-07` | A Trilha IA começa quando a infra local e o exercício de Kafka estão prontos |
+| `AI-49` | `INF-08` | O escalonamento usa exchange, fila e DLQ do RabbitMQ, que você pratica na `INF-08` |
+| `AI-73` | `ORD-27`, `ORD-29`, `CAT-22`, `PAY-15`, `SHP-20` | O assistant troca os eventos de exemplo pelos publicados pelos serviços reais |
+| `AI-74` | `CAT-08`, `CAT-21` | O catalog passa a publicar `product.created` e `product.updated` |
 
 ## Publicar como GitHub Issues
 
-Os arquivos seguem um formato fixo (títulos `##` para épicos e `###` para tasks, campos em negrito) para um script poder converter cada seção em issue, com labels por serviço e tipo e uma milestone por fase.
+Os arquivos seguem um formato fixo (títulos `##` para épicos e `###` para tasks, campos em negrito) para um script poder converter cada seção em issue, com labels por serviço e tipo e uma milestone por fase. No arquivo 08, a milestone é a fase `IA-n` e o campo `Estimativa` pode virar label ou campo da issue.

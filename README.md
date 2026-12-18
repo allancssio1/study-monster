@@ -17,7 +17,7 @@ Projeto de estudo de microserviços poliglotas. Arquitetura e roadmap: [01-arqui
 | `docs` | só documentação |
 | `chore` | tarefa de manutenção (dependências, `.gitignore`) |
 
-**Escopo** = o serviço ou a área: `order`, `catalog`, `payment`, `notification`, `shipping`, `infra`, `k8s`, `terraform`.
+**Escopo** = o serviço ou a área: `order`, `catalog`, `payment`, `notification`, `shipping`, `assistant`, `extractor`, `infra`, `k8s`, `terraform`.
 
 **Exemplos**
 
