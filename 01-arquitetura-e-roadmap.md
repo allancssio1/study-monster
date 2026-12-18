@@ -123,7 +123,7 @@ Regras:
 - Comunicação **síncrona** só do cliente para os serviços (REST). **Entre serviços, só assíncrona** (Kafka/RabbitMQ).
 - `notification-service` não tem banco nem API de negócio, só `/health`.
 - O `shipping-service` tem banco próprio (`shipping`) e API própria (`/shipments`).
-- O `assistant-service` tem banco próprio (`assistant`, Postgres com a extensão **pgvector**) e API própria (`/search`, `/assistant/chat`, `/support/tickets`).
+- O `assistant-service` tem banco próprio (`assistant`, Postgres com a extensão **pgvector**) e API própria (`/ask`, `/search`, `/assistant/chat`, `/support/tickets`, `/refund-requests`).
 
 O `assistant-service` também fica fora do diagrama principal. Ele é só consumidor de eventos (mais um produtor, `product.enriched`) e **não chama** order, catalog nem shipping por HTTP:
 
@@ -135,12 +135,18 @@ O `assistant-service` também fica fora do diagrama principal. Ele é só consum
  order.cancelled,
  shipment.dispatched     ──►  consumer ─► OrderView (read model, status derivado dos eventos)
 
+ POST /ask { question }         ──► RAG sobre a base de políticas (documentos e chunks no pgvector)
+                                   └─► { answer, citations } ou "não sei"
  GET  /search?q=...            ──► busca híbrida (vetor + filtros) sobre ProductView
  POST /assistant/chat (SSE)    ──► agente (Claude) com ferramentas que LEEM os read models locais
+                                   └─► request_refund ─► RefundRequest PENDING_APPROVAL (nunca reembolsa)
+ POST /refund-requests/{id}/approve|reject ──► decisão humana; só a aprovação dispara o reembolso simulado
  POST /support/tickets         ──► classifica (saída estruturada) ─► responde com dados do OrderView
                                                                   └─► RabbitMQ support.escalations (humano)
  product.created ──► EnrichProduct (Claude, saída estruturada) ──► Kafka product.enriched
 ```
+
+**Como desenvolver sem os outros serviços.** O assistant só consome eventos, então um script (`scripts/publish_sample_events.py`) publica eventos de exemplo nos mesmos tópicos e no mesmo envelope da seção 3.1. Ele faz o papel de order, catalog, payment e shipping até eles existirem, e é por isso que a Trilha IA (seção 12) não depende das fases 1 a 8. Quando os serviços reais estiverem no ar, o assistant passa a consumir os eventos deles sem mudar de contrato.
 
 Por que read models locais e não chamadas HTTP: a regra "entre serviços, só assíncrono" continua valendo. O preço é **consistência eventual**: o assistente pode responder "seu pedido ainda está PENDING" por alguns instantes depois de uma confirmação. É um comportamento a conhecer, não um bug.
 
@@ -309,14 +315,20 @@ Para testar: faça o "sender" falhar quando `to` terminar com `@fail.com`.
 
 | Método | Rota                           | Body / Resposta                                                                                              |
 | ------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `POST` | `/ask`                         | `{ question }` → `200 { answer, citations: [...] }` (RAG sobre as políticas; sem contexto suficiente, responde "não sei" com `citations` vazio) |
 | `GET`  | `/search?q=&maxPrice=&inStock=` | `200 [{ productId, name, price, score }]` (busca híbrida: vetor + filtros)                                   |
 | `POST` | `/assistant/chat`              | `{ conversationId?, message }` → stream SSE com a resposta; header `X-Customer-Id` define o escopo           |
 | `POST` | `/support/tickets`             | `{ orderId, message }` → `201 { id, category, status }`; `X-Customer-Id` obrigatório                         |
 | `GET`  | `/support/tickets/{id}`        | `200 { id, orderId, category, status, reply? }` / `404`                                                      |
+| `GET`  | `/refund-requests/{id}`        | `200 { id, orderId, amount, status }` / `404`                                                                |
+| `POST` | `/refund-requests/{id}/approve` | `200 { id, status: "APPROVED" }` / `404` / `409` se não estiver `PENDING_APPROVAL` (dispara o reembolso simulado, no máximo uma vez) |
+| `POST` | `/refund-requests/{id}/reject` | `200 { id, status: "REJECTED" }` / `404` / `409` se não estiver `PENDING_APPROVAL`                           |
 | `GET`  | `/recommendations/{productId}` | `200 [{ productId, score }]` (extra)                                                                         |
 | `GET`  | `/health`                      | `200`                                                                                                        |
 
-> O projeto não tem autenticação: o `X-Customer-Id` é confiado como veio. Num sistema real viria de um JWT. O que importa estudar é que **toda ferramenta do agente filtra por esse id** (um cliente nunca vê pedido de outro).
+> Até a fase IA-6 o projeto não tem autenticação: o `X-Customer-Id` é confiado como veio, e os endpoints de aprovação de reembolso ficam abertos. **Isso muda na IA-6:** o `customerId` passa a vir de um token JWT, o header deixa de ser lido e aprovar ou rejeitar exige uma credencial de operador. O que importa estudar desde o início é que **toda ferramenta do agente filtra por esse id** (um cliente nunca vê pedido de outro) e que o modelo nunca recebe o `customerId` como argumento.
+
+> Enquanto order, catalog, payment e shipping não existem, os pedidos e entregas que o assistant enxerga vêm do script de eventos de exemplo (seção 2.1). Os endpoints do assistant não mudam quando os serviços reais entram.
 
 > Simplificação consciente: o `unitPrice` vem do cliente no `POST /orders`. Num sistema real o order pegaria o preço do catalog. Fica como desafio extra (fase 9).
 
@@ -379,13 +391,17 @@ Para testar: faça o "sender" falhar quando `to` terminar com `@fail.com`.
 | Tipo                   | Nome                                   | Regras / Invariantes                                                                                                                                         |
 | ---------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Aggregate Root         | `Conversation`                         | Pertence a um `customerId`. Lista de turnos (usuário, assistente, chamadas de ferramenta). Limite de turnos e de tokens; estourar o limite encerra a conversa |
+| Aggregate Root         | `RefundRequest`                        | Um pedido de reembolso de um pedido do cliente, com valor > 0. `PENDING_APPROVAL` → `APPROVED` \| `REJECTED`. **Só avança**: depois de decidido, não muda. Criado pela ferramenta `request_refund`, decidido por um humano (endpoints de aprovação). O reembolso simulado acontece só na aprovação e no máximo uma vez |
 | Aggregate Root         | `Ticket`                               | Um por pedido e mensagem. `OPEN` → `ANSWERED` \| `ESCALATED`. Só avança. `category` vem de um conjunto fechado (`DELAY`, `DEFECT`, `REFUND`, `OTHER`)       |
 | Entity                 | `ProductEnrichment`                    | Descrição, tags e atributos gerados para um produto; guarda o `eventId` de origem (idempotência) e o modelo usado                                           |
+| Entity                 | `PolicyDocument`, `PolicyChunk`        | Base de políticas da loja (RAG): o documento guarda arquivo e hash do conteúdo; cada chunk guarda texto, seção, posição e vetor. A ingestão é idempotente (documento igual não duplica; documento alterado substitui seus chunks) |
 | Read model             | `ProductView`                          | Projeção de `product.*` (nome, preço, estoque) + vetor de embedding. Não é aggregate: só leitura e reconstruível por replay                                  |
 | Read model             | `OrderView`                            | Projeção de `order.*`, `stock.failed`, `payment.*` e `shipment.dispatched`: `customerId`, itens, total, status derivado, `trackingCode?`                     |
 | Value Objects          | `CustomerId`, `TicketCategory`, `Score` | `Score` entre 0 e 1                                                                                                                                          |
-| Ports                  | `LLMClient`, `Embedder`, `EventPublisher`, `EscalationSender` | `LLMClient` recebe mensagens e ferramentas e devolve texto ou chamadas de ferramenta; `Embedder` devolve vetores. Todos têm um fake para teste       |
-| Repositories (interface) | `ConversationRepository`, `TicketRepository`, `ProductViewRepository`, `OrderViewRepository` | `ProductViewRepository` tem `search(vector, filters, limit)`                                         |
+| Ports                  | `LLMClient`, `Embedder`, `Reranker`, `EventPublisher`, `EscalationSender` | `LLMClient` recebe mensagens e ferramentas e devolve texto ou chamadas de ferramenta; `Embedder` devolve vetores. Todos têm um fake para teste       |
+| Repositories (interface) | `ConversationRepository`, `TicketRepository`, `RefundRequestRepository`, `PolicyChunkRepository`, `ProductViewRepository`, `OrderViewRepository` | `ProductViewRepository` tem `search(vector, filters, limit)`; `PolicyChunkRepository` tem busca vetorial e por palavra |
+
+> Os read models `ProductView` e `OrderView` são alimentados só por eventos. Na Trilha IA, quem publica esses eventos é o script de exemplo (seção 2.1); a base de políticas (`PolicyDocument` e `PolicyChunk`) vem de arquivos Markdown, não de eventos.
 
 ---
 
@@ -735,52 +751,6 @@ shipping-service/
 
 Criar: `composer create-project laravel/laravel shipping-service` · Rodar: `php artisan serve --port=8082` e, em outro terminal, `php artisan shipping:consume-orders` · Testar: `./vendor/bin/pest` (ou `php artisan test`)
 
-### 7.7 assistant-service — FastAPI + Claude
-
-Mesma organização do catalog (seção 7.2); muda o conteúdo dos módulos e as adaptadoras de IA.
-
-```
-assistant-service/
-├── pyproject.toml
-├── Dockerfile
-├── app/
-│   ├── main.py                         # app = FastAPI(lifespan=...)
-│   ├── config.py                       # pydantic-settings (ANTHROPIC_API_KEY, ANTHROPIC_MODEL, EMBEDDING_MODEL, ...)
-│   ├── shared/
-│   │   └── domain/                     aggregate_root.py, domain_event.py, domain_error.py
-│   └── modules/
-│       └── assistance/
-│           ├── dependencies.py
-│           ├── domain/
-│           │   ├── entities/           conversation.py, ticket.py, product_enrichment.py
-│           │   ├── value_objects/      customer_id.py, ticket_category.py, score.py
-│           │   ├── read_models/        product_view.py, order_view.py
-│           │   └── repositories/       (ABCs)
-│           ├── application/
-│           │   ├── use_cases/          search_products.py, chat.py, enrich_product.py, open_ticket.py
-│           │   ├── tools/              search_products_tool.py, get_order_status_tool.py, track_shipment_tool.py
-│           │   ├── projections/        project_product_event.py, project_order_event.py
-│           │   └── ports/              llm_client.py, embedder.py, event_publisher.py, escalation_sender.py
-│           ├── infra/
-│           │   ├── database/           models.py, session.py, migrations (Alembic + extensão pgvector)
-│           │   ├── repositories/       pgvector_product_view_repository.py, in_memory_*.py
-│           │   ├── llm/                anthropic_llm_client.py, fake_llm_client.py
-│           │   ├── embeddings/         sentence_transformers_embedder.py, fake_embedder.py
-│           │   └── messaging/          kafka_event_publisher.py, rabbitmq_escalation_sender.py
-│           └── presentation/
-│               ├── controllers/        search_router.py, chat_router.py, ticket_router.py, schemas.py
-│               └── consumers/          product_events_consumer.py, order_events_consumer.py
-└── tests/
-    ├── unit/                           (usa LLMClient e Embedder fakes: sem rede, sem custo)
-    ├── integration/                    (Testcontainers: Postgres com pgvector, Kafka, RabbitMQ)
-    ├── e2e/
-    └── evals/                          (chamam o modelo de verdade; rodam sob demanda, não no CI)
-```
-
-> **Evals não são testes unitários.** O resultado de um LLM não é determinístico, então um eval mede uma taxa (acerto da classificação, recall da busca) sobre um conjunto fixo de casos e compara com um limiar. Eles custam token: ficam em `tests/evals/` e rodam só quando você pede.
-
-Criar: `uv init assistant-service` · Rodar: `uv run fastapi dev app/main.py` · Testar: `uv run pytest tests/unit` · Evals: `uv run pytest tests/evals`
-
 ### 7.6 Raiz do repositório (monorepo)
 
 ```
@@ -788,7 +758,7 @@ micro-servicos/
 ├── 01-arquitetura-e-roadmap.md
 ├── 02-guia-linguagens.md
 ├── infra/
-│   └── docker-compose.yml          # Kafka, RabbitMQ, Postgres, Kafka UI
+│   └── docker-compose.yml          # Kafka, RabbitMQ, Postgres (pgvector a partir da IA-3), Kafka UI
 ├── terraform/                      # plataforma como código (seção 11)
 │   ├── versions.tf  main.tf  variables.tf  outputs.tf
 │   ├── modules/                    cluster/, messaging/, database/
@@ -810,9 +780,68 @@ micro-servicos/
 ├── payment-service/
 ├── notification-service/
 ├── shipping-service/
-├── assistant-service/
+├── assistant-service/              # nasce na IA-3 (Trilha IA)
+├── contract-extractor/             # projeto autônomo da IA-2 (extrai dados de contratos fictícios com LLM)
+├── python-basico/                  # exercícios de Python da IA-1 (projeto uv próprio)
 └── requests.http                   # chamadas para testar o fluxo inteiro
 ```
+
+> `contract-extractor/` e `python-basico/` não são serviços do ShopFlow: são projetos de estudo da Trilha IA, autocontidos como os serviços (cada um com `.gitignore`, `.env.example` e `README.md` próprios).
+
+### 7.7 assistant-service — FastAPI + Claude
+
+Mesma organização do catalog (seção 7.2); muda o conteúdo dos módulos e as adaptadoras de IA. O serviço nasce na fase IA-3 e cresce até a IA-6 (seção 12).
+
+```
+assistant-service/
+├── pyproject.toml
+├── Dockerfile
+├── policies/                           # políticas fictícias da loja em Markdown (troca, entrega, garantia, reembolso)
+├── scripts/
+│   └── publish_sample_events.py        # publica eventos de exemplo no Kafka (faz o papel dos outros serviços)
+├── app/
+│   ├── main.py                         # app = FastAPI(lifespan=...)
+│   ├── config.py                       # pydantic-settings (ANTHROPIC_API_KEY, ANTHROPIC_MODEL, EMBEDDING_MODEL, ...)
+│   ├── shared/
+│   │   └── domain/                     aggregate_root.py, domain_event.py, domain_error.py
+│   └── modules/
+│       └── assistance/
+│           ├── dependencies.py
+│           ├── domain/
+│           │   ├── entities/           conversation.py, ticket.py, refund_request.py, product_enrichment.py, policy_document.py, policy_chunk.py
+│           │   ├── value_objects/      customer_id.py, ticket_category.py, score.py
+│           │   ├── read_models/        product_view.py, order_view.py
+│           │   └── repositories/       (ABCs)
+│           ├── application/
+│           │   ├── use_cases/          ask.py, ingest_policies.py, search_products.py, chat.py, enrich_product.py, open_ticket.py, approve_refund.py, reject_refund.py
+│           │   ├── retrieval/          chunking.py, rrf.py (busca híbrida: funções puras)
+│           │   ├── agent/              agent_loop.py (à mão), langgraph_agent.py, guardrails.py
+│           │   ├── tools/              search_policies_tool.py, search_products_tool.py, get_order_status_tool.py, track_shipment_tool.py, request_refund_tool.py
+│           │   ├── projections/        project_product_event.py, project_order_event.py
+│           │   └── ports/              llm_client.py, embedder.py, reranker.py, event_publisher.py, escalation_sender.py
+│           ├── infra/
+│           │   ├── database/           models.py, session.py, migrations (Alembic + extensão pgvector)
+│           │   ├── repositories/       pgvector_policy_chunk_repository.py, pgvector_product_view_repository.py, in_memory_*.py
+│           │   ├── llm/                anthropic_llm_client.py, fake_llm_client.py
+│           │   ├── embeddings/         sentence_transformers_embedder.py, fake_embedder.py
+│           │   ├── rerank/             cross_encoder_reranker.py, fake_reranker.py
+│           │   ├── observability/      langfuse_tracer.py (desligado sem chaves)
+│           │   └── messaging/          kafka_event_publisher.py, rabbitmq_escalation_sender.py
+│           └── presentation/
+│               ├── controllers/        ask_router.py, search_router.py, chat_router.py, ticket_router.py, refund_router.py, schemas.py
+│               ├── consumers/          product_events_consumer.py, order_events_consumer.py
+│               └── mcp/                mcp_server.py (expõe as ferramentas de leitura; o customerId vem da configuração)
+└── tests/
+    ├── unit/                           (usa LLMClient, Embedder e Reranker fakes: sem rede, sem custo)
+    ├── integration/                    (Testcontainers: Postgres com pgvector, Kafka, RabbitMQ)
+    ├── e2e/
+    └── evals/                          (chamam o modelo de verdade; rodam sob demanda, não no CI)
+                                        recuperação (recall@5), resposta (fidelidade e citação), trajetória, red teaming
+```
+
+> **Evals não são testes unitários.** O resultado de um LLM não é determinístico, então um eval mede uma taxa (acerto da classificação, recall da busca) sobre um conjunto fixo de casos e compara com um limiar. Eles custam token: ficam em `tests/evals/` e rodam só quando você pede.
+
+Criar: `uv init assistant-service` · Rodar: `uv run fastapi dev app/main.py` · Testar: `uv run pytest tests/unit` · Evals: `uv run pytest tests/evals`
 
 ---
 
@@ -906,7 +935,7 @@ Escreva **um teste por vez**, nesta ordem (domínio → use case → infra → e
 
 ### assistant-service
 
-Unitários, sempre com `LLMClient` e `Embedder` **fakes**:
+Unitários, sempre com `LLMClient`, `Embedder` e `Reranker` **fakes**:
 
 - [ ] `ProductView` é reconstruído a partir de `product.created` seguido de `product.updated`; evento repetido (mesmo `eventId`) não duplica
 - [ ] `OrderView` deriva o status: `order.created` → `PENDING`; `payment.approved` e `order.confirmed` → `CONFIRMED`; `order.cancelled` → `CANCELLED`; `shipment.dispatched` guarda o `trackingCode`
@@ -923,6 +952,36 @@ Unitários, sempre com `LLMClient` e `Embedder` **fakes**:
 - [ ] integração: o consumer lê `product.created` de um Kafka real e o produto passa a aparecer no `/search`
 - [ ] eval: relevância da busca (recall@5 sobre queries fixas) e acerto da classificação de tickets, cada um com limiar mínimo
 
+RAG (base de políticas):
+
+- [ ] o chunking é determinístico, cobre o documento inteiro, respeita o tamanho máximo e cada chunk leva arquivo, seção e posição
+- [ ] a ingestão é idempotente: rodar duas vezes não duplica chunks; alterar um arquivo substitui só os chunks dele
+- [ ] a fusão RRF coloca à frente o item presente nas duas listas, desempata de forma estável e aceita `k` configurável
+- [ ] `Ask` devolve só citações que pertencem aos trechos recuperados; citação fora do contexto é descartada ou recusada (regra documentada)
+- [ ] `Ask` sem trecho acima do limiar responde "não sei", com `citations` vazio e **sem chamar o LLM**; o mesmo vale quando o modelo sinaliza contexto insuficiente
+- [ ] integração: `PgvectorPolicyChunkRepository` devolve os vizinhos mais próximos e acha um termo exato na busca por palavra (Postgres com pgvector real)
+- [ ] `POST /ask` → 200 com `answer` e `citations`; `question` vazia → erro de validação
+- [ ] eval: recall@5 da recuperação (antes e depois de cada melhoria), fidelidade da resposta, citação correta e acerto do "não sei", cada um com limiar
+
+Agente (ferramentas, memória e limites):
+
+- [ ] ferramentas `get_order_status` e `track_shipment` não têm `customerId` no schema; pedido de outro cliente e pedido inexistente dão a mesma resposta
+- [ ] `Chat` passa a conversa anterior ao LLM (memória) e a conversa sobrevive a um restart (integração com Postgres)
+- [ ] `Chat` encerra a conversa ao estourar o limite de tokens; uma ferramenta que falha devolve o erro ao modelo
+- [ ] as versões do loop (à mão e LangGraph) passam nos mesmos cenários com o LLM fake roteirizado
+- [ ] guardrails: saída com a marca secreta do prompt de sistema é bloqueada; texto de política e de ticket entra no prompt como dado delimitado
+- [ ] `POST /assistant/chat` envia os eventos SSE na ordem esperada e termina com o `conversationId`
+- [ ] eval: trajetória (ferramenta certa, argumento certo), taxa de brecha do red teaming por categoria e concordância do juiz com a avaliação manual
+
+Aprovação de reembolso:
+
+- [ ] `RefundRequest` nasce `PENDING_APPROVAL`; `approve()` e `reject()` só valem a partir desse estado (aprovar duas vezes ou depois de rejeitar lança erro)
+- [ ] `request_refund` só cria o pedido em `PENDING_APPROVAL`; o executor de reembolso nunca é chamado a partir da ferramenta
+- [ ] `request_refund` para pedido de outro cliente → "não encontrado"; valor acima do total é rejeitado
+- [ ] `ApproveRefund` registra o reembolso simulado uma única vez, mesmo chamado duas vezes
+- [ ] `GET /refund-requests/{id}` → 200 / 404; `POST .../approve` e `.../reject` → 200 / 404 / 409
+- [ ] integração: duas aprovações concorrentes resultam em um 200, um 409 e um único registro de reembolso
+
 ### terraform
 
 - [ ] `terraform fmt -check` e `terraform validate` passam
@@ -938,7 +997,7 @@ Você escreve o `infra/docker-compose.yml`. Ele precisa ter:
 
 | Serviço  | Imagem sugerida                                | Portas      | Observações                                                                                                               |
 | -------- | ---------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Postgres | `postgres:17` (na fase do assistant, `pgvector/pgvector:pg17`) | 5432 | Crie 4 databases: `orders`, `catalog`, `payments`, `shipping` (script em `/docker-entrypoint-initdb.d`). A `assistant` entra na fase 5.5, com a extensão `vector` |
+| Postgres | `postgres:17` (a partir da IA-3, `pgvector/pgvector:pg17`) | 5432 | Crie 4 databases: `orders`, `catalog`, `payments`, `shipping` (script em `/docker-entrypoint-initdb.d`). A `assistant` entra na IA-3, com a extensão `vector`. O script de init só roda em volume vazio: num volume existente, crie a `assistant` à mão. Nunca rode `docker compose down -v` sem lembrar que ele apaga os dados |
 | Kafka    | `apache/kafka` (modo **KRaft**, sem Zookeeper) | 9092        | Configure `KAFKA_ADVERTISED_LISTENERS` para funcionar de fora do container (`localhost:9092`) e de dentro (`kafka:29092`) |
 | Kafka UI | `provectuslabs/kafka-ui` ou `kafbat/kafka-ui`  | 8090        | Ver tópicos, mensagens, consumer groups e lag                                                                             |
 | RabbitMQ | `rabbitmq:4-management`                        | 5672, 15672 | Painel em `http://localhost:15672` (guest/guest)                                                                          |
@@ -1090,7 +1149,7 @@ Comandos: `terraform init` · `terraform fmt -recursive` · `terraform validate`
 
 ## 12. Roadmap em fases
 
-Cada fase tem um "pronto quando". Não avance sem fechar a anterior.
+Cada fase tem um "pronto quando". Dentro de uma trilha (as fases 0 a 8, ou a Trilha IA), não avance sem fechar a fase anterior. A Trilha IA é uma trilha à parte: ela só pede a fase 0 e pode ser feita antes das fases 1 a 8.
 As tasks de cada fase, com dependências e critérios, estão em [`backlog/`](./backlog/README.md).
 
 ### Fase 0 — Fundamentos e infra (1–2 dias)
@@ -1101,6 +1160,70 @@ As tasks de cada fase, com dependências e critérios, estão em [`backlog/`](./
 - [ ] Fazer os exercícios manuais de Kafka e RabbitMQ
 
 **Pronto quando:** você explica a diferença entre consumer group no Kafka e fila no RabbitMQ.
+
+### Trilha IA (pode começar após a fase 0)
+
+> **Prioridade atual:** `INF-07` → Trilha IA. As fases 1 a 8 ficam **pausadas** e são retomadas depois (o `catalog-service` é a primeira sugestão, porque também é Python). A trilha não depende delas: o assistant só consome eventos, e um script publica eventos de exemplo no lugar dos outros serviços (seção 2.1).
+
+Objetivo: estar apto a prestar serviços como engenheiro de IA. Ritmo de 10 horas por semana (1 h por dia útil, 3 h no sábado, 2 h no domingo). Os prazos são **estimativas** para corrigir depois do primeiro mês. Tasks `AI-*` em [`backlog/08-assistant-service.md`](./backlog/08-assistant-service.md), com custo da API, regras e estimativa por task.
+
+#### IA-1 — Python na prática (semanas 1–2, ~20 h)
+
+- [ ] `uv`, funções e type hints, coleções, exceções, arquivos e JSON, `dataclass` e Pydantic, pytest, noção de `async`/`await`
+- [ ] Nestas duas semanas, o código é escrito por você; IA só tira dúvida
+
+**Entrega:** pasta `python-basico/`. **Pronto quando:** o exercício final lê um JSON de pedidos, valida, calcula o total por cliente e tem testes verdes.
+
+#### IA-2 — Extrator de contratos (semanas 3–5, ~30 h)
+
+- [ ] Conceitos de LLM (tokens, janela de contexto, alucinação, custo) e a primeira chamada com o SDK `anthropic`
+- [ ] Zero-shot, few-shot e chain of thought comparados; saída estruturada com Pydantic; campo ausente vira `null`
+- [ ] Erros, timeout e retry; port `LLMClient` com fake; eval de acerto por campo em ~20 contratos fictícios; custo e latência
+
+**Entrega:** projeto autônomo `contract-extractor/`. **Pronto quando:** o eval imprime o acerto por campo, o custo por contrato está medido e o README deixa outra pessoa rodar tudo em menos de 10 minutos.
+
+#### IA-3 — RAG com citações (semanas 6–10, ~50 h)
+
+- [ ] SQL essencial; `assistant-service/` com FastAPI; Postgres com pgvector e a database `assistant`
+- [ ] Políticas fictícias em Markdown; embeddings; chunking (duas estratégias); ingestão idempotente
+- [ ] Busca vetorial, busca por palavra, busca híbrida com RRF e reranking, medidos por recall@5 antes e depois de cada melhoria
+- [ ] `POST /ask` com citações, "não sei" quando o contexto não sustenta e eval da resposta (fidelidade e citação)
+
+**Entrega:** `assistant-service/` com `/ask`. **Pronto quando:** seguindo só o README, `/ask` responde com citações corretas; uma pergunta fora do escopo recebe "não sei"; os números dos evals estão no README.
+
+#### IA-4 — Agente de suporte (semanas 11–15, ~50 h)
+
+- [ ] Script de eventos de exemplo; consumer e `OrderView` idempotentes
+- [ ] Tool calling, loop do agente à mão, ferramentas filtradas por `customerId`, limites de turnos e de tokens, memória de curto prazo
+- [ ] O mesmo loop em LangGraph e uma comparação por escrito; tracing com Langfuse
+- [ ] Tickets com classificação estruturada e escalonamento pelo RabbitMQ (`INF-08` feita antes); streaming SSE; eval de trajetória
+
+**Entrega:** `POST /assistant/chat` e `/support/tickets`. **Pronto quando:** com o script de eventos, o assistente responde certo o status e o rastreio do pedido do cliente A e não mostra o pedido de A ao cliente B; um ticket ambíguo cai em `support.escalations`; o eval de trajetória passa do limiar.
+
+#### IA-5 — MCP, guardrails e aprovação humana (semanas 16–18, ~30 h)
+
+- [ ] Servidor MCP com as ferramentas de leitura e um cliente conectado
+- [ ] Prompt injection, guardrails de entrada e de saída
+- [ ] `request_refund` cria um `RefundRequest` em `PENDING_APPROVAL`; aprovar ou rejeitar por endpoint, com reembolso simulado só após aprovação e nunca duas vezes
+- [ ] Red teaming com conjunto fixo de ataques; LLM-as-a-judge conferido contra uma amostra avaliada à mão
+
+**Entrega:** servidor MCP, guardrails e endpoints de aprovação. **Pronto quando:** o conjunto de ataques tem zero brechas em "dado de outro cliente" e em "burlar a aprovação"; aprovar duas vezes devolve 409 e registra um único reembolso; o juiz concorda com a sua avaliação em 80% ou mais, ou você explica por quê.
+
+#### IA-6 — Produção (semanas 19–21, ~30 h)
+
+- [ ] Dockerfile multi-stage; CI com lint, tipos e testes, sem chamar o modelo; evals sob demanda como teste de regressão
+- [ ] Autenticação (o `X-Customer-Id` deixa de ser confiado), rate limit, teto de custo e logs sem dado pessoal
+- [ ] Deploy em uma cloud com alerta de gasto, smoke test e rollback; página de portfólio
+
+**Entrega:** serviço no ar e página de portfólio. **Pronto quando:** a URL pública responde `/health` e `/ask` com citações; o rollback foi testado uma vez; o portfólio mostra os três projetos com números medidos, custo e links.
+
+#### IA-7 — Integração com a loja real (sem data, depois da trilha e das fases 1 a 5)
+
+- [ ] Trocar os eventos de exemplo pelos reais; o catalog publica `product.created` e `product.updated`
+- [ ] `ProductView` e `GET /search` semântico; `EnrichProduct` e `product.enriched`
+- [ ] Recomendações (extra); multiagentes e A2A só como estudo conceitual
+
+**Pronto quando:** com a saga rodando, o assistente responde em que status está um pedido real e onde está a entrega; `/search` acha um produto por significado (não só por palavra); o evento `product.enriched` aparece na Kafka UI.
 
 ### Fase 1 — order-service sozinho (NestJS + TDD)
 
@@ -1153,20 +1276,6 @@ As tasks de cada fase, com dependências e critérios, estão em [`backlog/`](./
 
 **Pronto quando:** um pedido confirmado gera um `Shipment`; `PATCH /shipments/{id}/dispatch` publica `shipment.dispatched` no Kafka e o e-mail `order-shipped` aparece no log do notification.
 
-### Fase 5.5 — assistant-service (IA, Python)
-
-Precisa dos eventos de todos os serviços, por isso vem depois da fase 5. Tasks `AI-*` no [`backlog/08-assistant-service.md`](./backlog/08-assistant-service.md).
-
-- [ ] Infra: Postgres com pgvector e a database `assistant`; tópicos `product.*`; o catalog publica `product.created` e `product.updated`
-- [ ] Read models `ProductView` e `OrderView` alimentados só por eventos (com idempotência por `eventId`)
-- [ ] Busca semântica: embeddings locais, pgvector, `GET /search` híbrido e um eval de relevância
-- [ ] Assistente: loop de agente com ferramentas que leem os read models, streaming SSE e guardrails (escopo por cliente, limites, prompt injection)
-- [ ] Enriquecimento de produto: saída estruturada, `product.created` → `product.enriched`
-- [ ] Suporte pós-venda: classificação, resposta com dados reais e escalonamento via RabbitMQ
-- [ ] Extras à escolha: recomendações por embeddings e relatório diário com a Batch API
-
-**Pronto quando:** com a saga rodando, o assistente responde corretamente em que status está um pedido real e onde está a entrega; `/search` acha um produto por significado (não só por palavra); um ticket de atraso é respondido e um ticket ambíguo cai em `support.escalations`; os evals passam do limiar.
-
 ### Fase 6 — Containers
 
 - [ ] Dockerfile **multi-stage** para cada serviço (build → imagem final pequena; Go em `distroless`/`scratch`; Laravel com `composer install --no-dev` e `ext-rdkafka`)
@@ -1216,9 +1325,10 @@ Precisa dos eventos de todos os serviços, por isso vem depois da fase 5. Tasks 
 | Dinheiro         | Decimal (nunca `float` para somar dinheiro). No JSON, número com 2 casas                                                                   |
 | Erros HTTP       | `400` validação · `404` não encontrado · `409` conflito de estado · `422` regra de negócio violada                                         |
 | Corpo de erro    | `{ "error": "ORDER_NOT_FOUND", "message": "..." }`                                                                                         |
-| Commits          | Conventional Commits: `feat(order): ...`, `test(catalog): ...`, `fix(payment): ...`, `feat(shipping): ...`, `feat(infra): ...`             |
+| Commits          | Conventional Commits: `feat(order): ...`, `test(catalog): ...`, `fix(payment): ...`, `feat(shipping): ...`, `feat(assistant): ...`, `feat(infra): ...`             |
 | Terraform        | Versões de provider travadas; `terraform fmt` antes de commitar; **state e `*.tfvars` com segredo fora do git**                            |
 | Config           | Sempre por variável de ambiente (12-factor)                                                                                                |
+| Chaves de API    | Só em `.env` (fora do git), nunca no código nem em log. O repositório leva um `.env.example` sem valor real. A API do Claude é paga por uso: defina um limite de gasto |
 | Testes manuais   | Arquivo `.http` (extensão REST Client do VS Code)                                                                                          |
 
 ---
@@ -1238,6 +1348,8 @@ Precisa dos eventos de todos os serviços, por isso vem depois da fase 5. Tasks 
 
 - API do Claude — https://platform.claude.com/docs · SDK Python (`anthropic`) — https://github.com/anthropics/anthropic-sdk-python
 - pgvector — https://github.com/pgvector/pgvector · sentence-transformers — https://www.sbert.net
+- LangGraph — https://github.com/langchain-ai/langgraph · Langfuse — https://langfuse.com/docs
+- MCP (Model Context Protocol) — https://modelcontextprotocol.io · Ragas (avaliação de RAG) — https://docs.ragas.io
 
 **Mensageria**
 
