@@ -1,10 +1,10 @@
 [project]
 name = "python-basico"
 version = "0.1.0"
-description = "Add your description here"
+description = "Exercícios de Python da Trilha IA"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = "Exercícios de Python da Trilha IA"
+dependencies = []
 
 [dependency-groups]
 dev = [
